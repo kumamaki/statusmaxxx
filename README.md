@@ -4,7 +4,7 @@
 
 ![The status line: shop/web · shop:auth · eng-42 · ±3 · ENG-42 Fix login (In Progress) · Opus · 42%](docs/status-line.png)
 
-One status line for every coding agent. You configure it once, and each agent shows the same segments: directory, worktree, branch, changes, the issue the agent is working on, session, model, context, and cost.
+One status line for every coding agent. You configure it once, and each agent shows the same segments: directory, worktree, branch, changes, the issue the agent is working on, focus, session, model, context, and cost.
 
 ## Install
 
@@ -72,7 +72,7 @@ statusmaxxx uninstall amp
 | Codex CLI | its own `tui.status_line` items | `~/.codex/config.toml` |
 | Gemini CLI | its own `ui.footer.items` | `~/.gemini/settings.json` |
 
-Codex and Gemini cannot show custom text, so they only get the segments they have an item for. For them, worktree, changes, issue, and session are not available.
+Codex and Gemini cannot show custom text, so they only get the segments they have an item for. For them, worktree, changes, issue, focus, and session are not available.
 
 Checked against the real agent: Claude Code, Cursor, Droid, Amp, pi, and Codex. Qwen, Copilot, OpenCode, and Gemini follow their docs and have not been run yet; if one shows nothing, please open an issue.
 
@@ -131,7 +131,7 @@ separator = " · "           # any text; the TUI offers "  ", " · ", " │ ", "
 segments = ["worktree", "branch", "issue"]
 ```
 
-Segments: `directory`, `worktree`, `branch`, `changes`, `issue`, `session`, `model`, `context`, `cost`. `git` also works and means `branch` and `changes`. `session` shows the session's name — Claude Code's is the messaging name other sessions reach it by (`app-04`), read from `~/.claude/sessions`; pi sends its own — else the first eight characters of the session id. Codex and Gemini are the only agents without a session to show. When an agent does not send something (Droid has no cost, for example), that segment stays empty.
+Segments: `directory`, `worktree`, `branch`, `changes`, `issue`, `focus`, `session`, `model`, `context`, `cost`. `git` also works and means `branch` and `changes`. `focus` combines two in one slot: the session's issue when one is set, else the linked worktree it works in, else nothing — a shorter line than showing both. `session` shows the session's name — Claude Code's is the messaging name other sessions reach it by (`app-04`), read from `~/.claude/sessions`; pi sends its own — else the first eight characters of the session id. Codex and Gemini are the only agents without a session to show. When an agent does not send something (Droid has no cost, for example), that segment stays empty.
 
 ## Debugging
 

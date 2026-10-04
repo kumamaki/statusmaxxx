@@ -143,7 +143,7 @@ impl Host {
                 "TUI plugin in the app_bottom slot. OpenCode documents this API only in its repository spec."
             }
             Host::Codex | Host::Gemini => {
-                "Only the agent's own items can show, so worktree and issue are not available."
+                "Only the agent's own items can show, so worktree, issue, and focus are not available."
             }
         }
     }
@@ -155,7 +155,12 @@ impl Host {
             return builtin::item(self, segment).is_some();
         }
         match segment {
-            Segment::Directory | Segment::Worktree | Segment::Branch | Segment::Changes | Segment::Issue => true,
+            Segment::Directory
+            | Segment::Worktree
+            | Segment::Branch
+            | Segment::Changes
+            | Segment::Issue
+            | Segment::Focus => true,
             // Status lines send a session id, and the shims read theirs from the
             // plugin API (Amp's active thread, pi's session manager, OpenCode's route).
             Segment::Session => true,

@@ -22,6 +22,7 @@ pub enum Segment {
     Branch,
     Changes,
     Issue,
+    Focus,
     Session,
     Model,
     Context,
@@ -29,12 +30,13 @@ pub enum Segment {
 }
 
 impl Segment {
-    pub const ALL: [Segment; 9] = [
+    pub const ALL: [Segment; 10] = [
         Segment::Directory,
         Segment::Worktree,
         Segment::Branch,
         Segment::Changes,
         Segment::Issue,
+        Segment::Focus,
         Segment::Session,
         Segment::Model,
         Segment::Context,
@@ -48,6 +50,7 @@ impl Segment {
             Segment::Branch => "branch",
             Segment::Changes => "changes",
             Segment::Issue => "issue",
+            Segment::Focus => "focus",
             Segment::Session => "session",
             Segment::Model => "model",
             Segment::Context => "context",
@@ -63,6 +66,7 @@ impl Segment {
             Segment::Branch => "Branch",
             Segment::Changes => "Changes",
             Segment::Issue => "Current issue",
+            Segment::Focus => "Current focus",
             Segment::Session => "Session",
             Segment::Model => "Model",
             Segment::Context => "Context",
@@ -77,6 +81,7 @@ impl Segment {
             Segment::Branch => "Current branch, or the commit when detached",
             Segment::Changes => "Changed files, or a check when the tree is clean",
             Segment::Issue => "Issues the agent set with `statusmaxxx issue set`",
+            Segment::Focus => "The issue the agent set, or the linked worktree it works in",
             Segment::Session => "Session's name, or the short id",
             Segment::Model => "Model the agent reports",
             Segment::Context => "Context window used",
@@ -99,6 +104,7 @@ impl Segment {
                 Segment::Branch => "\u{e725}",
                 Segment::Changes => "",
                 Segment::Issue => "\u{f41b}",
+                Segment::Focus => "\u{f140}",
                 Segment::Session => "\u{f120}",
                 Segment::Model => "\u{f06a9}",
                 Segment::Context => "\u{f200}",
@@ -110,6 +116,7 @@ impl Segment {
                 Segment::Branch => "⎇",
                 Segment::Changes => "",
                 Segment::Issue => "◉",
+                Segment::Focus => "◎",
                 Segment::Session => "❯",
                 Segment::Model => "✦",
                 Segment::Context => "◔",
@@ -274,7 +281,7 @@ impl Segment {
                 vec![Piece::new(Role::Path, sources.label(self, &directory(&session.cwd, sources.repo()?)))]
             }
             Segment::Worktree => match sources.repo()? {
-                Some(repo) => worktree(repo, sources),
+                Some(repo) => worktree(repo, sources, self),
                 None => vec![],
             },
             Segment::Branch => match sources.repo()? {
@@ -285,7 +292,8 @@ impl Segment {
                 Some(repo) => vec![changes(repo)],
                 None => vec![],
             },
-            Segment::Issue => issues(sources.issues()?, sources),
+            Segment::Issue => issues(sources.issues()?, sources, self),
+            Segment::Focus => focus(sources)?,
             Segment::Session => session_label(session)
                 .map(|label| Piece::new(Role::Muted, sources.label(self, &label)))
                 .into_iter()
@@ -324,17 +332,16 @@ fn directory(cwd: &Path, repo: Option<&Repo>) -> String {
     if parts.len() > 3 { format!("…/{}", parts[parts.len() - 3..].join("/")) } else { full }
 }
 
-fn worktree(repo: &Repo, sources: &Sources) -> Vec<Piece> {
+/// `segment` owns the icon toggle and may differ from the drawn glyph: Focus
+/// borrows these pieces with the worktree's own mark.
+fn worktree(repo: &Repo, sources: &Sources, segment: Segment) -> Vec<Piece> {
     match &repo.worktree {
         Some(worktree) => vec![
-            Piece::new(
-                Role::Worktree,
-                sources.labeled(Segment::Worktree, linked_worktree_icon(sources.font), &repo.name),
-            ),
+            Piece::new(Role::Worktree, sources.labeled(segment, linked_worktree_icon(sources.font), &repo.name)),
             Piece::new(Role::Muted, ":"),
             Piece::new(Role::Worktree, worktree.as_str()),
         ],
-        None => vec![Piece::new(Role::Worktree, sources.label(Segment::Worktree, &repo.name))],
+        None => vec![Piece::new(Role::Worktree, sources.label(segment, &repo.name))],
     }
 }
 
@@ -353,8 +360,21 @@ fn changes(repo: &Repo) -> Piece {
     }
 }
 
-/// The first issue in full, the rest by id.
-fn issues(issues: &[Issue], sources: &Sources) -> Vec<Piece> {
+/// The issue the session set wins; else the worktree it works in, when linked.
+/// In the main checkout there is nothing to say — the work is just "here".
+fn focus(sources: &Sources) -> Result<Vec<Piece>> {
+    match sources.issues()? {
+        [] => Ok(match sources.repo()? {
+            Some(repo) if repo.worktree.is_some() => worktree(repo, sources, Segment::Focus),
+            _ => vec![],
+        }),
+        list => Ok(issues(list, sources, Segment::Focus)),
+    }
+}
+
+/// The first issue in full, the rest by id. `segment` owns the icon toggle,
+/// like `worktree` — Focus draws these with the issue's own mark.
+fn issues(issues: &[Issue], sources: &Sources, segment: Segment) -> Vec<Piece> {
     let Some((first, rest)) = issues.split_first() else {
         return vec![];
     };
@@ -362,8 +382,10 @@ fn issues(issues: &[Issue], sources: &Sources) -> Vec<Piece> {
         Some(title) => format!("{} {}", first.id, first_words(title, TITLE_WORDS)),
         None => first.id.clone(),
     };
-    let mut pieces =
-        vec![Piece { url: first.url.clone(), ..Piece::new(Role::Issue, sources.label(Segment::Issue, &text)) }];
+    let mut pieces = vec![Piece {
+        url: first.url.clone(),
+        ..Piece::new(Role::Issue, sources.labeled(segment, Segment::Issue.icon(sources.font), &text))
+    }];
     if let Some(state) = &first.state {
         pieces.push(Piece::new(Role::Muted, format!(" ({state})")));
     }
@@ -469,10 +491,41 @@ mod tests {
         };
         let no_icons = BTreeSet::new();
         let sources = Sources::new(&session, &no_icons, IconFont::Nerd);
-        let text: String = worktree(&repo(Some("app-auth")), &sources).into_iter().map(|piece| piece.text).collect();
+        let text: String = worktree(&repo(Some("app-auth")), &sources, Segment::Worktree)
+            .into_iter()
+            .map(|piece| piece.text)
+            .collect();
         assert_eq!(text, "app:app-auth");
-        let text: String = worktree(&repo(None), &sources).into_iter().map(|piece| piece.text).collect();
+        let text: String =
+            worktree(&repo(None), &sources, Segment::Worktree).into_iter().map(|piece| piece.text).collect();
         assert_eq!(text, "app");
+    }
+
+    /// Focus picks the most specific statement of the work: the declared issue,
+    /// else the linked worktree, else nothing at all.
+    #[test]
+    fn focus_prefers_the_issue_then_the_worktree_then_nothing() {
+        let session = Session {
+            cwd: PathBuf::from("/work/app"),
+            model: None,
+            context_used_percent: None,
+            cost_usd: None,
+            session_id: None,
+            session_name: None,
+        };
+        let no_icons = BTreeSet::new();
+        let focus = |repo: Repo, issues: Vec<Issue>| {
+            Segment::Focus
+                .render(&Sources::with_repo(&session, &no_icons, IconFont::Nerd, repo, issues))
+                .unwrap()
+                .into_iter()
+                .map(|piece| piece.text)
+                .collect::<String>()
+        };
+        let issue = Issue { id: "ENG-1".into(), title: Some("Fix auth".into()), state: None, url: None };
+        assert_eq!(focus(repo(Some("app-auth")), vec![issue]), "ENG-1 Fix auth");
+        assert_eq!(focus(repo(Some("app-auth")), vec![]), "app:app-auth");
+        assert_eq!(focus(repo(None), vec![]), "");
     }
 
     #[test]
